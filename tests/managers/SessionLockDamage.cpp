@@ -61,6 +61,7 @@ public:
     ADD_FAILURE() << "Unexpected rendering";
     return {};
   }
+  void submitImplicitSync() override { ; }
   UP<Render::ISyncFDManager> createSyncFDManager() override { return nullptr; }
   WP<Render::IElementRenderer> elementRenderer() override { return nullptr; }
   SP<Render::ITexture> createStencilTexture(int, int) override {
