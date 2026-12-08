@@ -1821,6 +1821,14 @@ void CWindow::commitWindow(bool initialCommit) {
     if (!m_workspace->visible())
         return;
 
+    if (g_pHyprRenderer->isWorkspaceHiddenBySessionLock()) {
+        if (const auto SURF = wlSurface() ? wlSurface()->resource() : nullptr; SURF)
+            SURF->m_current.accumulateBufferDamage();
+        return;
+    }
+
+    const auto PMONITOR = m_monitor.lock();
+
     // damageSurface consumes damage, so snapshot it for the tearing check below
     const bool HADDAMAGE = !wlSurface()->resource()->m_current.damage.empty() || !wlSurface()->resource()->m_current.bufferDamage.empty();
 
