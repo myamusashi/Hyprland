@@ -42,6 +42,7 @@ namespace Desktop::View {
         Vector2D                       coordsGlobal() const;
         Vector2D                       renderScale() const;
         SP<IView>                      ownerView() const;
+        PHLWINDOW                      windowParent() const;
         size_t                         allChildrenCount() const;
         size_t                         allMappedChildrenCount() const;
 
