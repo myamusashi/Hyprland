@@ -62,7 +62,7 @@ void CHyprlandSurface::setResource(SP<CHyprlandSurfaceV1> resource) {
             surface->m_visibleRegion  = m_visibleRegion;
             auto box                  = surface->getSurfaceBoxGlobal();
 
-            if (box.has_value())
+            if (box.has_value() && !Monitor::Damage::isViewHiddenBySessionLock(surface->view()))
                 Monitor::Damage::box(*box);
 
             if (!m_resource)

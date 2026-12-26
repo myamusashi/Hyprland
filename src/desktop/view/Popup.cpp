@@ -132,8 +132,8 @@ void CPopup::initAllSignals() {
 
     Animation::mgr()->createAnimation(0.f, m_alpha.get(POPUP_ALPHA_FADE), Config::animationTree()->getAnimationPropertyConfig("fadePopupsIn"), AVARDAMAGE_NONE);
     m_alpha.get(POPUP_ALPHA_FADE)->setUpdateCallback([this](auto) {
-        //
-        Monitor::Damage::box(CBox{coordsGlobal(), size()});
+        if (!Monitor::Damage::isViewHiddenBySessionLock(m_self.lock()))
+            Monitor::Damage::box(CBox{coordsGlobal(), size()});
     });
     m_alpha.get(POPUP_ALPHA_FADE)
         ->setCallbackOnEnd(
@@ -142,7 +142,8 @@ void CPopup::initAllSignals() {
                     EventLoop::mgr()->doLater([p = m_self] {
                         if (!p)
                             return;
-                        Monitor::Damage::box(CBox{p->coordsGlobal(), p->size()});
+                        if (!Monitor::Damage::isViewHiddenBySessionLock(p.lock()))
+                            Monitor::Damage::box(CBox{p->coordsGlobal(), p->size()});
                         p->fullyDestroy();
                     });
                 }
@@ -208,9 +209,11 @@ void CPopup::onMap() {
     const auto COORDS   = coordsGlobal();
     const auto PMONITOR = State::monitorState()->query().vec(COORDS).run();
 
-    CBox       box = m_wlSurface->resource()->extends();
-    box.translate(COORDS).expand(4);
-    Monitor::Damage::box(box);
+    if (!Monitor::Damage::isViewHiddenBySessionLock(m_self.lock())) {
+        CBox box = m_wlSurface->resource()->extends();
+        box.translate(COORDS).expand(4);
+        Monitor::Damage::box(box);
+    }
 
     m_lastPos = coordsRelativeToParent();
 
@@ -257,19 +260,22 @@ void CPopup::onUnmap() {
 
     invalidateTreeExtentsCache();
 
-    const auto COORDS = coordsGlobal();
+    const auto COORDS         = coordsGlobal();
+    const bool HIDDEN_BY_LOCK = Monitor::Damage::isViewHiddenBySessionLock(m_self.lock());
 
-    CBox       box = m_wlSurface->resource()->extends();
-    box.translate(COORDS).expand(4);
-    Monitor::Damage::box(box);
+    if (!HIDDEN_BY_LOCK) {
+        CBox box = m_wlSurface->resource()->extends();
+        box.translate(COORDS).expand(4);
+        Monitor::Damage::box(box);
 
-    // damage the last popup's explicit max size as well
-    box = CBox{COORDS, MAX_DAMAGE_SIZE}.expand(4);
-    Monitor::Damage::box(box);
+        // damage the last popup's explicit max size as well
+        box = CBox{COORDS, MAX_DAMAGE_SIZE}.expand(4);
+        Monitor::Damage::box(box);
+    }
 
     m_lastSize = MAX_DAMAGE_SIZE;
 
-    const auto SNAPSHOT           = Render::renderer()->makeSnapshotFB(m_self);
+    const auto SNAPSHOT           = !HIDDEN_BY_LOCK ? Render::renderer()->makeSnapshotFB(m_self) : nullptr;
     const auto WORKSPACE_SNAPSHOT = Render::renderer()->makeSnapshotFB(m_self, Render::eSceneMode::WORKSPACE_WINDOWS);
     const auto SOURCEALPHA        = m_alpha.get(POPUP_ALPHA_FADE)->value();
 
@@ -289,15 +295,17 @@ void CPopup::onUnmap() {
     }
 
     // damage all children
-    breadthfirst(
-        [](WP<CPopup> p, void* data) {
-            if (!p->m_backend)
-                return;
+    if (!HIDDEN_BY_LOCK) {
+        breadthfirst(
+            [](WP<CPopup> p, void* data) {
+                if (!p->m_backend)
+                    return;
 
-            auto box = CBox{p->coordsGlobal(), p->size()};
-            Monitor::Damage::box(box);
-        },
-        nullptr);
+                auto box = CBox{p->coordsGlobal(), p->size()};
+                Monitor::Damage::box(box);
+            },
+            nullptr);
+    }
 
     if (Seat::mgr()->pointerFocusInTree(m_wlSurface->resource()))
         Input::mgr()->refocusPointer();
@@ -331,16 +339,21 @@ void CPopup::onCommit(bool ignoreSiblings) {
     if (!m_backend->mapped())
         return;
 
-    const auto COORDS      = coordsGlobal();
-    const auto COORDSLOCAL = coordsRelativeToParent();
+    const auto COORDS         = coordsGlobal();
+    const auto COORDSLOCAL    = coordsRelativeToParent();
+    const bool HIDDEN_BY_LOCK = Monitor::Damage::isViewHiddenBySessionLock(m_self.lock());
 
     if (m_lastSize != m_backend->surfaceSize() || m_requestedReposition || m_lastPos != COORDSLOCAL) {
-        CBox box = {localToGlobal(m_lastPos), m_lastSize};
-        box.expand(4);
-        Monitor::Damage::box(box);
+        if (!HIDDEN_BY_LOCK) {
+            CBox box = {localToGlobal(m_lastPos), m_lastSize};
+            box.expand(4);
+            Monitor::Damage::box(box);
+        }
         m_lastSize = m_backend->surfaceSize();
-        box        = {COORDS, m_lastSize};
-        Monitor::Damage::box(box);
+        if (!HIDDEN_BY_LOCK) {
+            CBox box = {COORDS, m_lastSize};
+            Monitor::Damage::box(box);
+        }
 
         m_lastPos = COORDSLOCAL;
 

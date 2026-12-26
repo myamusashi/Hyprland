@@ -2,6 +2,8 @@
 #include "SurfaceDamage.hpp"
 #include "../config/ConfigValue.hpp"
 #include "../debug/log/Logger.hpp"
+#include "../desktop/view/LayerSurface.hpp"
+#include "../desktop/view/Popup.hpp"
 #include "../desktop/view/Subsurface.hpp"
 #include "../desktop/view/WLSurface.hpp"
 #include "../desktop/view/window/Window.hpp"
@@ -10,8 +12,86 @@
 #include "Monitor.hpp"
 #include "../protocols/core/Compositor.hpp"
 #include "../state/MonitorState.hpp"
+#include <vector>
 
 using namespace Desktop::View;
+
+struct SSessionLockVisibilityEntry {
+    uint64_t                                token = 0;
+    Monitor::Damage::SSessionLockVisibility visibility;
+};
+
+static uint64_t                                       g_nextSessionLockVisibilityToken = 0;
+static std::vector<SSessionLockVisibilityEntry>       g_sessionLockVisibilities;
+
+static const Monitor::Damage::SSessionLockVisibility* activeSessionLockVisibility() {
+    if (g_sessionLockVisibilities.empty())
+        return nullptr;
+    return &g_sessionLockVisibilities.back().visibility;
+}
+
+uint64_t Monitor::Damage::registerSessionLockVisibility(SSessionLockVisibility visibility) {
+    const uint64_t token = ++g_nextSessionLockVisibilityToken;
+    g_sessionLockVisibilities.push_back({.token = token, .visibility = std::move(visibility)});
+    return token;
+}
+
+void Monitor::Damage::unregisterSessionLockVisibility(uint64_t token) {
+    std::erase_if(g_sessionLockVisibilities, [token](const auto& entry) { return entry.token == token; });
+}
+
+bool Monitor::Damage::isWorkspaceHiddenBySessionLock() {
+    static auto PSESSIONLOCKXRAY = CConfigValue<Config::BOOL>("misc:session_lock_xray");
+    const auto* VIS              = activeSessionLockVisibility();
+
+    if (!VIS || !VIS->isSessionLocked || !VIS->isLockBlockingWorkspace || !VIS->isSessionLocked() || *PSESSIONLOCKXRAY)
+        return false;
+
+    return VIS->isLockBlockingWorkspace();
+}
+
+bool Monitor::Damage::isLayerHiddenBySessionLock(PHLLS pLayer) {
+    const auto* VIS = activeSessionLockVisibility();
+    if (!pLayer || !VIS || !VIS->isSessionLocked || !VIS->isSessionLocked())
+        return false;
+
+    if (pLayer->m_ruleApplicator->aboveLock().valueOrDefault()) {
+        const auto PMONITOR = pLayer->m_monitor.lock();
+        return !PMONITOR || !VIS->hasLockSurfaceForMonitor || !VIS->hasLockSurfaceForMonitor(PMONITOR->m_id);
+    }
+
+    return isWorkspaceHiddenBySessionLock();
+}
+
+bool Monitor::Damage::isViewHiddenBySessionLock(SP<Desktop::View::IView> view) {
+    const auto* VIS = activeSessionLockVisibility();
+    if (!view || !VIS || !VIS->isSessionLocked || !VIS->isSessionLocked())
+        return false;
+
+    switch (view->type()) {
+        case VIEW_TYPE_WINDOW: return isWorkspaceHiddenBySessionLock();
+        case VIEW_TYPE_LAYER_SURFACE: return isLayerHiddenBySessionLock(CLayerSurface::fromView(view));
+        case VIEW_TYPE_POPUP: {
+            const auto POPUP = CPopup::fromView(view);
+            if (!POPUP)
+                return false;
+            if (POPUP->windowOwner())
+                return isWorkspaceHiddenBySessionLock();
+            if (const auto LAYER = POPUP->layerOwner(); LAYER)
+                return isLayerHiddenBySessionLock(LAYER);
+            return false;
+        }
+        case VIEW_TYPE_SUBSURFACE: {
+            const auto SUBSURFACE = CSubsurface::fromView(view);
+            if (!SUBSURFACE)
+                return false;
+            return isViewHiddenBySessionLock(SUBSURFACE->ownerView());
+        }
+        case VIEW_TYPE_LOCK_SCREEN: return false;
+    }
+
+    return false;
+}
 
 void Monitor::Damage::surface(SP<CWLSurfaceResource> pSurface, double x, double y, double scale) {
     if (!pSurface)
@@ -20,6 +100,11 @@ void Monitor::Damage::surface(SP<CWLSurfaceResource> pSurface, double x, double 
     const auto WLSURF = Desktop::View::CWLSurface::fromResource(pSurface);
     if (!WLSURF) {
         LOG(Log::ERR, "BUG THIS: No CWLSurface for surface in damageSurface!!!");
+        return;
+    }
+
+    if (isViewHiddenBySessionLock(WLSURF->view())) {
+        pSurface->m_current.accumulateBufferDamage();
         return;
     }
 
@@ -71,6 +156,9 @@ void Monitor::Damage::surface(SP<CWLSurfaceResource> pSurface, double x, double 
 }
 
 void Monitor::Damage::window(PHLWINDOW pWindow, bool forceFull) {
+    if (isWorkspaceHiddenBySessionLock())
+        return;
+
     CBox       windowBox        = pWindow->getFullWindowBoundingBox();
     const auto PWINDOWWORKSPACE = pWindow->presentation().workspace();
     if (PWINDOWWORKSPACE && PWINDOWWORKSPACE->m_renderOffset->isBeingAnimated() && !(pWindow->m_state & WINDOW_STATE_PINNED))

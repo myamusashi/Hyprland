@@ -50,7 +50,7 @@ void CBackgroundEffect::setResource(SP<CExtBackgroundEffectSurfaceV1> resource) 
             hlSurface->m_hasBackgroundEffect = false;
             hlSurface->m_blurRegion.clear();
             auto box = hlSurface->getSurfaceBoxGlobal();
-            if (box.has_value())
+            if (box.has_value() && !Monitor::Damage::isViewHiddenBySessionLock(hlSurface->view()))
                 Monitor::Damage::box(*box);
             PROTO::backgroundEffect->destroyEffect(this);
             return;
@@ -60,7 +60,7 @@ void CBackgroundEffect::setResource(SP<CExtBackgroundEffectSurfaceV1> resource) 
         hlSurface->m_blurRegion          = m_blurRegion;
         auto box                         = hlSurface->getSurfaceBoxGlobal();
 
-        if (box.has_value())
+        if (box.has_value() && !Monitor::Damage::isViewHiddenBySessionLock(hlSurface->view()))
             Monitor::Damage::box(*box);
     });
 

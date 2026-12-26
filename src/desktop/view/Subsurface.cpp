@@ -197,8 +197,10 @@ void CSubsurface::recheckDamageForSubsurfaces(int depth) {
             SIZE.x == n->m_lastRecheckGlobalSize.x && SIZE.y == n->m_lastRecheckGlobalSize.y;
 
         if (!GEOMETRYUNCHANGED) {
+            const bool HIDDEN_BY_LOCK = Monitor::Damage::isViewHiddenBySessionLock(n);
+
             // damage the old area to clear stale pixels
-            if (n->m_hasLastRecheckGeometry)
+            if (n->m_hasLastRecheckGeometry && !HIDDEN_BY_LOCK)
                 Monitor::Damage::box(CBox{n->m_lastRecheckGlobalPos, n->m_lastRecheckGlobalSize}.expand(4));
 
             n->m_lastRecheckGlobalPos   = COORDS;
@@ -206,7 +208,8 @@ void CSubsurface::recheckDamageForSubsurfaces(int depth) {
             n->m_hasLastRecheckGeometry = true;
 
             // damage the new area
-            Monitor::Damage::box(CBox{COORDS, SIZE}.expand(4));
+            if (!HIDDEN_BY_LOCK)
+                Monitor::Damage::box(CBox{COORDS, SIZE}.expand(4));
         }
 
         // recurse into children to handle nested subsurface trees
@@ -222,6 +225,13 @@ void CSubsurface::onCommit() {
         static auto PLOGDAMAGE = CConfigValue<Config::BOOL>("debug:log_damage");
         if (*PLOGDAMAGE)
             LOG(Log::DEBUG, "Refusing to commit damage from a subsurface of {} because it's invisible.", m_windowParent.lock());
+        return;
+    }
+
+    if (Monitor::Damage::isViewHiddenBySessionLock(m_self.lock())) {
+        m_lastSize     = m_wlSurface->resource()->m_current.size;
+        m_lastPosition = m_subsurface->m_position;
+        m_wlSurface->resource()->m_current.accumulateBufferDamage();
         return;
     }
 
@@ -286,10 +296,12 @@ void CSubsurface::onMap() {
     m_lastPosition           = m_subsurface->m_position;
     m_hasLastRecheckGeometry = false;
 
-    const auto COORDS = coordsGlobal();
-    CBox       box{COORDS, m_lastSize};
-    box.expand(4);
-    Monitor::Damage::box(box);
+    if (!Monitor::Damage::isViewHiddenBySessionLock(m_self.lock())) {
+        const auto COORDS = coordsGlobal();
+        CBox       box{COORDS, m_lastSize};
+        box.expand(4);
+        Monitor::Damage::box(box);
+    }
 
     if (!m_windowParent.expired())
         m_windowParent->updateSurfaceScaleTransformDetails();
@@ -298,7 +310,8 @@ void CSubsurface::onMap() {
 }
 
 void CSubsurface::onUnmap() {
-    damageLastArea();
+    if (!Monitor::Damage::isViewHiddenBySessionLock(m_self.lock()))
+        damageLastArea();
 
     m_hasLastRecheckGeometry = false;
 
@@ -346,6 +359,16 @@ Vector2D CSubsurface::coordsGlobal() const {
 
 Vector2D CSubsurface::renderScale() const {
     return Render::windowSubsurfaceScale(m_windowParent.lock());
+}
+
+SP<IView> CSubsurface::ownerView() const {
+    if (const auto WINDOW = m_windowParent.lock(); WINDOW)
+        return WINDOW;
+    if (const auto POPUP = m_popupParent.lock(); POPUP)
+        return POPUP;
+    if (const auto LAYER = m_layerSurfaceParent.lock(); LAYER)
+        return LAYER;
+    return nullptr;
 }
 
 void CSubsurface::initExistingSubsurfaces(SP<CWLSurfaceResource> pSurface) {

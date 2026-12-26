@@ -1026,8 +1026,7 @@ void IHyprRenderer::renderAllClientsForWorkspace(CRenderContext& ctx, PHLMONITOR
 
 void IHyprRenderer::renderAllClientsForWorkspace(CRenderContext& ctx, PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& time, eSceneMode mode,
                                                  const Vector2D& translate, const float& scale) {
-    static auto PXPMODE          = CConfigValue<Config::BOOL>("render:xp_mode");
-    static auto PSESSIONLOCKXRAY = CConfigValue<Config::BOOL>("misc:session_lock_xray");
+    static auto PXPMODE = CConfigValue<Config::BOOL>("render:xp_mode");
 
     if UNLIKELY (!pMonitor)
         return;
@@ -1035,12 +1034,10 @@ void IHyprRenderer::renderAllClientsForWorkspace(CRenderContext& ctx, PHLMONITOR
     if (mode != eSceneMode::MONITOR && !pWorkspace)
         return;
 
-    if UNLIKELY (SessionLock::mgr()->isSessionLocked() && !*PSESSIONLOCKXRAY) {
-        // We stop to render workspaces as soon as the lockscreen was sent the "locked" event.
-        // In addition we make sure to stop rendering workspaces after misc:lockdead_screen_delay has passed.
-        if (SessionLock::mgr()->shallConsiderLockMissing() || SessionLock::mgr()->clientLocked())
-            return;
-    }
+    // We stop to render workspaces as soon as the lockscreen was sent the "locked" event.
+    // In addition we make sure to stop rendering workspaces after misc:lockdead_screen_delay has passed.
+    if UNLIKELY (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return;
 
     SRenderModifData RENDERMODIFDATA;
     if (translate != Vector2D{0, 0})
@@ -2430,6 +2427,9 @@ void IHyprRenderer::renderWorkspace(CRenderContext& ctx, PHLWORKSPACE workspace,
 void IHyprRenderer::sendFrameEventsToWorkspace(PHLMONITOR pMonitor, PHLWORKSPACE pWorkspace, const Time::steady_tp& now) {
     for (const auto& view : Desktop::View::getViewsForWorkspace(pWorkspace)) {
         if (!view->mapped() || !view->acceptsInput() || !view->resource())
+            continue;
+
+        if (Monitor::Damage::isViewHiddenBySessionLock(view))
             continue;
 
         const auto alphaModifier = dynamicPointerCast<Desktop::View::IAlphaModifiable>(view);

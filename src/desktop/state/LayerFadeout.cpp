@@ -37,6 +37,9 @@ static bool shouldBlurLayer(PHLLS layer) {
 }
 
 static void damageFadeoutMonitor(PHLMONITORREF monitor) {
+    if (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return;
+
     if (const auto MONITOR = monitor.lock(); MONITOR)
         Monitor::Damage::monitor(MONITOR);
 }

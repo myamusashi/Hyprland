@@ -54,6 +54,16 @@ SSessionLockSurface::SSessionLockSurface(SP<CSessionLockSurface> surface_) : sur
 
 CSessionLockManager::CSessionLockManager() {
     m_listeners.newLock = PROTO::sessionLock->m_events.newLock.listen([this](const auto& lock) { this->onNewSessionLock(lock); });
+
+    m_damageVisibilityToken = Monitor::Damage::registerSessionLockVisibility({
+        .isSessionLocked          = [this] { return PROTO::sessionLock && isSessionLocked(); },
+        .isLockBlockingWorkspace  = [this] { return shallConsiderLockMissing() || clientLocked(); },
+        .hasLockSurfaceForMonitor = [this](uint64_t id) { return !getSessionLockSurfaceForMonitor(id).expired(); },
+    });
+}
+
+CSessionLockManager::~CSessionLockManager() {
+    Monitor::Damage::unregisterSessionLockVisibility(m_damageVisibilityToken);
 }
 
 void CSessionLockManager::onNewSessionLock(SP<CSessionLock> pLock) {
