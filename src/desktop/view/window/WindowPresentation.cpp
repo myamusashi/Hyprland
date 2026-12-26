@@ -480,6 +480,9 @@ bool CWindowPresentation::intersectsMonitor(PHLMONITOR monitor) {
 }
 
 bool CWindowPresentation::visibleOn(PHLMONITOR pMonitor) const {
+    if (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return false;
+
     const auto pWindow = m_window.m_self.lock();
 
     if (!pWindow->presentation().intersectsMonitor(pMonitor))
@@ -547,6 +550,9 @@ bool CWindowPresentation::visibleOn(PHLMONITOR pMonitor) const {
 }
 
 bool CWindowPresentation::visible() const {
+    if (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return false;
+
     const auto pWindow = m_window.m_self.lock();
 
     if (!validMapped(pWindow))

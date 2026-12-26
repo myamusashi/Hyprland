@@ -90,6 +90,9 @@ static SAnimationContext& getContext(Hyprutils::Animation::CBaseAnimatedVariable
 }
 
 static void damageWindowForPolicies(PHLWINDOW pWindow, bool entire, const std::vector<SP<IHyprWindowDecoration>>& decorations) {
+    if (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return;
+
     if (entire)
         Monitor::Damage::window(pWindow); // damageWindow already damages all decorations
     else
@@ -98,6 +101,9 @@ static void damageWindowForPolicies(PHLWINDOW pWindow, bool entire, const std::v
 }
 
 static void preDamageWorkspace(PHLWORKSPACE pWorkspace, PHLMONITOR pMonitor) {
+    if (Monitor::Damage::isWorkspaceHiddenBySessionLock())
+        return;
+
     // don't damage the whole monitor on workspace change, unless it's a special workspace, because dim/blur etc
     if (pWorkspace->type() == Workspace::eWorkspaceType::SPECIAL)
         Monitor::Damage::monitor(pMonitor);
@@ -276,9 +282,11 @@ void CHyprAnimationManager::tick() {
         else if (owner.workspace)
             preDamageWorkspace(owner.workspace, owner.monitor);
         else if (owner.layer) {
-            CBox expandBox = owner.layer->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-            expandBox.expand(5);
-            Monitor::Damage::box(expandBox);
+            if (!Monitor::Damage::isLayerHiddenBySessionLock(owner.layer)) {
+                CBox expandBox = owner.layer->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+                expandBox.expand(5);
+                Monitor::Damage::box(expandBox);
+            }
         }
     }
 
@@ -334,14 +342,17 @@ void CHyprAnimationManager::tick() {
                 if (owner.layer->m_layer <= 1)
                     owner.monitor->m_blurFBDirty = true;
 
-                CBox expandBox = owner.layer->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-                expandBox.expand(5);
-                Monitor::Damage::box(expandBox);
+                if (!Monitor::Damage::isLayerHiddenBySessionLock(owner.layer)) {
+                    CBox expandBox = owner.layer->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+                    expandBox.expand(5);
+                    Monitor::Damage::box(expandBox);
+                }
             }
         }
 
-        const auto WORKSPACE = owner.monitor->getCurrentWorkspace();
-        if (!Fullscreen::controller()->getPresentedFullscreenWindow(WORKSPACE, Fullscreen::FSMODE_FULLSCREEN))
+        const bool HIDDEN_BY_LOCK = owner.layer ? Monitor::Damage::isLayerHiddenBySessionLock(owner.layer) : Monitor::Damage::isWorkspaceHiddenBySessionLock();
+        const auto WORKSPACE      = owner.monitor->getCurrentWorkspace();
+        if (!HIDDEN_BY_LOCK && !Fullscreen::controller()->getPresentedFullscreenWindow(WORKSPACE, Fullscreen::FSMODE_FULLSCREEN))
             owner.monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
     }
 

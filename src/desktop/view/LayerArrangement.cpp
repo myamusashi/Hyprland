@@ -143,7 +143,7 @@ static void arrangeLayerArray(PHLMONITOR pMonitor, const std::vector<PHLLSREF>& 
 
         ls->m_geometry = box;
 
-        if (ls->mapped() && ls->m_geometry != OLD_GEOM) {
+        if (ls->mapped() && ls->m_geometry != OLD_GEOM && !Monitor::Damage::isLayerHiddenBySessionLock(ls.lock())) {
             if (!OLD_GEOM.empty())
                 Monitor::Damage::box(OLD_GEOM);
             Monitor::Damage::box(ls->m_geometry);
@@ -182,7 +182,7 @@ void Desktop::View::arrangeLayersForMonitor(const MONITORID& monitor) {
                 continue;
 
             const auto LS = la[i].lock();
-            if (!LS || !LS->mapped())
+            if (!LS || !LS->mapped() || Monitor::Damage::isLayerHiddenBySessionLock(LS))
                 continue;
 
             if (LS->m_ruleApplicator->dimAround().valueOrDefault())
@@ -201,7 +201,7 @@ void Desktop::View::arrangeLayersForMonitor(const MONITORID& monitor) {
     PMONITOR->m_reservedArea.addType(Desktop::RESERVED_DYNAMIC_TYPE_LS, Desktop::CReservedArea{ORIGINAL_USABLE_AREA, usableArea});
 
     // Damage the monitor only if reserved area changed (affecting tiled windows).
-    if (usableArea != OLD_USABLE_AREA)
+    if (usableArea != OLD_USABLE_AREA && !Monitor::Damage::isWorkspaceHiddenBySessionLock())
         Monitor::Damage::monitor(PMONITOR);
 
     Layout::mgr()->invalidateMonitorGeometries(PMONITOR);

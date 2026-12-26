@@ -59,7 +59,7 @@ namespace SessionLock {
     class CSessionLockManager : public Core::Manager<NProtocols::CProtocolManager> {
       public:
         CSessionLockManager();
-        ~CSessionLockManager() = default;
+        ~CSessionLockManager();
 
         WP<SSessionLockSurface> getSessionLockSurfaceForMonitor(uint64_t);
 
