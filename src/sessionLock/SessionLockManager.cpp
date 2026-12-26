@@ -3,8 +3,10 @@
 #include "../config/ConfigValue.hpp"
 #include "../protocols/FractionalScale.hpp"
 #include "../protocols/SessionLock.hpp"
+#include "../protocols/core/Compositor.hpp"
 #include "../desktop/state/FocusState.hpp"
 #include "../desktop/view/SessionLock.hpp"
+#include "../desktop/view/Subsurface.hpp"
 #include "../seat/SeatManager.hpp"
 #include "../input/InputManager.hpp"
 #include "../eventLoop/EventLoopManager.hpp"
@@ -25,8 +27,13 @@ SSessionLockSurface::SSessionLockSurface(SP<CSessionLockSurface> surface_) : sur
 
     listeners.map = surface_->m_events.map.listen([this] {
         mapped = true;
+        if (const auto SURF = surface ? surface->surface() : nullptr; SURF) {
+            lastSize = SURF->m_current.size;
+            SURF->m_current.accumulateBufferDamage();
+        }
 
-        Input::mgr()->simulateMouseMovement();
+        if (Input::mgr())
+            Input::mgr()->simulateMouseMovement();
 
         const auto PMONITOR = State::monitorState()->query().id(iMonitorID).run();
 
@@ -38,17 +45,36 @@ SSessionLockSurface::SSessionLockSurface(SP<CSessionLockSurface> surface_) : sur
         if (pWlrSurface == Desktop::focusState()->surface())
             Desktop::focusState()->resetSurfaceFocus();
 
+        const auto PMONITOR = State::monitorState()->query().id(iMonitorID).run();
+
         SessionLock::mgr()->removeSessionLockSurface(this);
+
+        if (PMONITOR)
+            Monitor::Damage::monitor(PMONITOR);
     });
 
     listeners.commit = surface_->m_events.commit.listen([this] {
         const auto PMONITOR = State::monitorState()->query().id(iMonitorID).run();
 
-        if (mapped && !Desktop::focusState()->surface())
+        if (mapped && !Desktop::focusState()->surface() && Input::mgr())
             Input::mgr()->simulateMouseMovement();
 
-        if (PMONITOR)
+        if (!PMONITOR || !surface)
+            return;
+
+        const auto SURF = surface->surface();
+        if (!SURF)
+            return;
+
+        if (lastSize != SURF->m_current.size || SURF->m_current.size != PMONITOR->m_size) {
+            lastSize = SURF->m_current.size;
+            SURF->m_current.accumulateBufferDamage();
             Monitor::Damage::monitor(PMONITOR);
+        } else
+            Monitor::Damage::surface(SURF, PMONITOR->m_position.x, PMONITOR->m_position.y);
+
+        if (view && view->subsurfaceHead())
+            view->subsurfaceHead()->recheckDamageForSubsurfaces();
     });
 }
 
@@ -96,7 +122,8 @@ void CSessionLockManager::onNewSessionLock(SP<CSessionLock> pLock) {
         m_events.unlock.emit();
 
         m_sessionLock.reset();
-        Input::mgr()->refocus();
+        if (Input::mgr())
+            Input::mgr()->refocus();
 
         for (auto const& m : State::monitorState()->monitors())
             Monitor::Damage::monitor(m);
@@ -156,7 +183,7 @@ void CSessionLockManager::removeSendLockedTimer() {
 }
 
 bool CSessionLockManager::isSessionLocked() {
-    return PROTO::sessionLock->isLocked();
+    return PROTO::sessionLock && PROTO::sessionLock->isLocked();
 }
 
 WP<SSessionLockSurface> CSessionLockManager::getSessionLockSurfaceForMonitor(uint64_t id) {
@@ -244,7 +271,8 @@ void CSessionLockManager::forceUnlock() {
     for (auto const& m : State::monitorState()->monitors())
         Monitor::Damage::monitor(m);
 
-    Input::mgr()->refocus();
+    if (Input::mgr())
+        Input::mgr()->refocus();
 }
 
 void CSessionLockManager::forceLock() {
